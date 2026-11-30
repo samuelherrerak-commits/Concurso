@@ -915,16 +915,37 @@ function ganadorPublico_(g) {
   };
 }
 
-/** Bolsa, sus cupones y lo que ya salió de ella. */
-function estadoSorteo_(bolsaId) {
+/**
+ * Bolsa, sus cupones y lo que ya salió de ella. Con excluirAnteriores, quienes ya ganaron
+ * (ganador válido) en una ronda anterior no pueden salir en esta (en el Gran Sorteo Final:
+ * quienes ganaron en cualquier ronda).
+ */
+function estadoSorteo_(bolsaId, excluirAnteriores) {
   const x = contextoAdmin_();
   const bolsa = armarBolsas_(x.stats, x.usuarios, x.cfg).filter(function (b) { return b.id === bolsaId; })[0];
   if (!bolsa) throw errorApi_('NOT_FOUND', 'Ese sorteo no existe.');
-  const ganadores = leerGanadores_().filter(function (g) { return g.bolsa === bolsa.id; });
+  const todos = leerGanadores_();
+  const ganadores = todos.filter(function (g) { return g.bolsa === bolsa.id; });
   const sacadas = {};
   ganadores.forEach(function (g) { sacadas[g.clave] = true; });
   const validos = ganadores.filter(function (g) { return g.estado === ESTADO_GANADOR.VALIDO; });
-  return { cfg: x.cfg, bolsa: bolsa, ganadores: ganadores, validos: validos, sacadas: sacadas, cerrada: bolsa.corte <= ahora_() };
+  const excluidos = {};
+  if (excluirAnteriores) {
+    todos.forEach(function (g) {
+      if (g.estado !== ESTADO_GANADOR.VALIDO) return;
+      if (!/^r\d+$/.test(String(g.bolsa))) return;
+      const ronda = parseInt(String(g.bolsa).slice(1), 10);
+      if (bolsa.tipo === 'final' || ronda < bolsa.ronda) excluidos[g.cedula] = true;
+    });
+  }
+  return { cfg: x.cfg, bolsa: bolsa, ganadores: ganadores, validos: validos, sacadas: sacadas, excluidos: excluidos, cerrada: bolsa.corte <= ahora_() };
+}
+
+/** Por defecto se excluye a los ganadores anteriores en las rondas 2 en adelante (no en el Gran Sorteo Final). */
+function excluirAnteriores_(req, bolsaId) {
+  if (req.excluir_anteriores === true || req.excluir_anteriores === 'SI') return true;
+  if (req.excluir_anteriores === false || req.excluir_anteriores === 'NO') return false;
+  return /^r\d+$/.test(bolsaId) && parseInt(bolsaId.slice(1), 10) > 1;
 }
 
 function respuestaSorteo_(e, extra) {
@@ -934,39 +955,42 @@ function respuestaSorteo_(e, extra) {
     premios: P,
     categorias: Array.apply(null, Array(P)).map(function (_, i) { return categoriaPremio_(e.bolsa, i + 1); }),
     total: e.bolsa.cupones.length,
-    restantes: e.bolsa.cupones.filter(function (c) { return !e.sacadas[claveCupon_(c)]; }).length,
+    restantes: e.bolsa.cupones.filter(function (c) { return !e.sacadas[claveCupon_(c)] && !e.excluidos[c.cedula]; }).length,
+    excluidos: Object.keys(e.excluidos).length,
     ganadores: e.ganadores.map(ganadorPublico_),
     cupones: e.bolsa.cupones.map(function (c) {
-      return { codigo: c.codigo, cedula: c.cedula, vendedor: c.vendedor, grupo: c.sucursal, categoria: c.categoria || '', factura: c.factura, origen: c.origen || '', clave: claveCupon_(c), sacado: !!e.sacadas[claveCupon_(c)] };
+      return { codigo: c.codigo, cedula: c.cedula, vendedor: c.vendedor, grupo: c.sucursal, categoria: c.categoria || '', factura: c.factura, origen: c.origen || '', clave: claveCupon_(c), sacado: !!e.sacadas[claveCupon_(c)], excluido: !!e.excluidos[c.cedula] };
     }),
   }, extra || {}));
 }
 
 function apiAdminSorteo_(req) {
   requerirAdmin_(req.token);
-  return respuestaSorteo_(estadoSorteo_(String(req.bolsa || '')));
+  const bolsaId = String(req.bolsa || '');
+  return respuestaSorteo_(estadoSorteo_(bolsaId, excluirAnteriores_(req, bolsaId)));
 }
 
 /**
  * Saca un cupón de la bolsa y lo anota en Ganadores. Solo con la bolsa cerrada y hasta
  * premios_por_sorteo ganadores válidos. Con uno_por_vendedor, quien ya ganó en esta bolsa
- * no puede volver a salir.
+ * no puede volver a salir; con excluir_anteriores, tampoco quien ganó en una ronda anterior.
  */
 function apiAdminSacar_(req) {
   const admin = requerirAdmin_(req.token);
   const unoPorVendedor = req.uno_por_vendedor !== false && req.uno_por_vendedor !== 'NO';
+  const excluir = excluirAnteriores_(req, String(req.bolsa || ''));
   let ganador;
   conBloqueo_(function () {
     MEMO_ = {};
     invalidarTabla_(HOJA.REGISTROS);
     invalidarTabla_(HOJA.USUARIOS);
-    const e = estadoSorteo_(String(req.bolsa || ''));
+    const e = estadoSorteo_(String(req.bolsa || ''), excluir);
     if (!e.cerrada) throw errorApi_('NOT_CLOSED', e.bolsa.nombre + ' todavía no cierra: el sorteo se hace después del ' + fechaCorta_(sumarDias_(Utilities.formatDate(new Date(e.bolsa.corte), ZONA_HORARIA, 'yyyy-MM-dd'), -1)) + '. Usa el modo ensayo para practicar.');
     const P = e.cfg.premios_por_sorteo;
     if (e.validos.length >= P) throw errorApi_('COMPLETO', 'Ya salieron los ' + P + ' premios de este sorteo.');
     const yaGanaron = {};
     if (unoPorVendedor) e.validos.forEach(function (g) { yaGanaron[g.cedula] = true; });
-    const posibles = e.bolsa.cupones.filter(function (c) { return !e.sacadas[claveCupon_(c)] && !yaGanaron[c.cedula]; });
+    const posibles = e.bolsa.cupones.filter(function (c) { return !e.sacadas[claveCupon_(c)] && !yaGanaron[c.cedula] && !e.excluidos[c.cedula]; });
     if (!posibles.length) throw errorApi_('SIN_CUPONES', 'No quedan cupones que puedan salir en este sorteo.');
     const usados = {};
     e.validos.forEach(function (g) { usados[g.premio] = true; });
@@ -996,7 +1020,7 @@ function apiAdminSacar_(req) {
     sh.appendRow(valores);
     ganador = { id: id, premio: premio, codigo: c.codigo, cedula: c.cedula, vendedor: c.vendedor, grupo: c.sucursal, factura: c.factura || '', clave: claveCupon_(c), participantes: bolsa.length, categoria: cat.nombre, nota: nota };
   });
-  return respuestaSorteo_(estadoSorteo_(String(req.bolsa || '')), { ganador: ganador });
+  return respuestaSorteo_(estadoSorteo_(String(req.bolsa || ''), excluir), { ganador: ganador });
 }
 
 /** Anula un ganador (por ejemplo, si su información no concuerda): su premio vuelve a sortearse. */
@@ -1013,7 +1037,7 @@ function apiAdminAnular_(req) {
     const motivo = String(req.nota || '').trim().slice(0, 200);
     sh.getRange(g.fila, mapa.nota).setValue(protegerCelda_((motivo || 'Anulado') + ' · ' + nombreCorto_(admin) + ' · ' + fechaHoraTexto_(ahora_())));
   });
-  return respuestaSorteo_(estadoSorteo_(bolsaId));
+  return respuestaSorteo_(estadoSorteo_(bolsaId, excluirAnteriores_(req, bolsaId)));
 }
 
 // ------------------------------------------------------------

@@ -222,16 +222,16 @@ function armar() {
 }
 
 /** Abre el sorteo de una bolsa ('r1', 'r2', 'r3' o 'final'). */
-export async function abrirSorteo(bolsaId, { alCerrar, repetir = false } = {}) {
+export async function abrirSorteo(bolsaId, { alCerrar, repetir = false, excluirAnteriores = false } = {}) {
   if (!dlg) armar();
   alCerrarCb = alCerrar || null;
-  estado = { bolsaId, datos: null, ensayo: false, ensayoGanadores: [], sacando: false, unoPorVendedor: !repetir };
+  estado = { bolsaId, datos: null, ensayo: false, ensayoGanadores: [], sacando: false, unoPorVendedor: !repetir, excluirAnteriores };
   $('#sorteo-titulo').textContent = 'Cargando…';
   $('#sorteo-sub').textContent = '';
   $('#sorteo-ganador').hidden = true;
   $('#sorteo-premios').replaceChildren();
   ctl.abrir();
-  const r = await llamar('adminSorteo', { bolsa: bolsaId }, { timeout: 45000 });
+  const r = await llamar('adminSorteo', { bolsa: bolsaId, excluir_anteriores: excluirAnteriores }, { timeout: 45000 });
   if (!r.ok) {
     $('#sorteo-titulo').textContent = 'No se pudo abrir el sorteo';
     $('#sorteo-sub').textContent = r.message || '';
@@ -253,7 +253,7 @@ export async function abrirSorteo(bolsaId, { alCerrar, repetir = false } = {}) {
 function enBolsa() {
   const d = estado.datos;
   const salidosEnsayo = new Set(estado.ensayoGanadores.map((g) => g.clave));
-  return d.cupones.filter((c) => !c.sacado && !(estado.ensayo && salidosEnsayo.has(c.clave)));
+  return d.cupones.filter((c) => !c.sacado && !c.excluido && !(estado.ensayo && salidosEnsayo.has(c.clave)));
 }
 
 function codigosEnBolsa() {
@@ -358,7 +358,7 @@ async function sacar() {
       ganador = { ...c, premio, nota, estado: 'Válido', ensayo: true, fecha: Date.now() };
     }
   } else {
-    const r = await llamar('adminSacar', { bolsa: estado.bolsaId, uno_por_vendedor: unoPorVendedor }, { timeout: 60000 });
+    const r = await llamar('adminSacar', { bolsa: estado.bolsaId, uno_por_vendedor: unoPorVendedor, excluir_anteriores: estado.excluirAnteriores }, { timeout: 60000 });
     if (r.ok) {
       ganador = r.data.ganador;
       estado.nuevosDatos = r.data;
@@ -413,7 +413,7 @@ function mostrarGanador(g, desde) {
 async function anular(g) {
   const nota = window.prompt(`¿Anular a ${g.vendedor} (${g.codigo}) del premio ${g.premio}? Su premio se vuelve a sortear.\n\nMotivo:`, 'La información no concuerda con el sistema');
   if (nota === null) return;
-  const r = await llamar('adminAnular', { id: g.id, nota }, { timeout: 45000 });
+  const r = await llamar('adminAnular', { id: g.id, nota, excluir_anteriores: estado.excluirAnteriores }, { timeout: 45000 });
   if (!r.ok) { avisar(r.message || 'No se pudo anular.', { tipo: 'error' }); return; }
   estado.datos = r.data;
   avisar(`Premio ${g.premio} anulado. Ya puedes sacar otro cupón.`);

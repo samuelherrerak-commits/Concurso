@@ -1082,6 +1082,39 @@ test('sorteo de ronda: si no hay cupones del grupo del premio, sale entre todos 
   assert.equal(r.data.ganadores[0].nota, 'Sin cupones de Tiendas del interior: se sorteó entre todos');
 });
 
+test('sorteo: quien ganó en la Ronda 1 no sale en la Ronda 2 (y sí, si se desmarca)', () => {
+  const { e, admin, tokens } = entornoSorteo();
+  const r1 = [];
+  for (let i = 0; i < 7; i++) r1.push(e.api('adminSacar', { token: admin, bolsa: 'r1', uno_por_vendedor: true }).data.ganador);
+  // Un ganador anulado de la Ronda 1 sí puede salir en la Ronda 2.
+  e.api('adminAnular', { token: admin, id: r1[6].id });
+  const ganaronR1 = new Set(r1.slice(0, 6).map((g) => g.cedula));
+  // Los 10 venden en la Ronda 2 (ya cerrada a los 16 días).
+  tokens.forEach((t, i) => e.vender(t, { dia: e.dia(9), factura: 'R2-' + i, monto: 3000, registro: 9 }));
+  e.servicios.cache._vaciar();
+
+  const ses = e.api('adminSorteo', { token: admin, bolsa: 'r2' });
+  assert.equal(ses.ok, true, JSON.stringify(ses));
+  assert.equal(ses.data.bolsa.cerrada, true, 'la Ronda 2 ya cerró');
+  assert.equal(ses.data.excluidos, 6, 'por defecto excluye a los 6 ganadores válidos de la Ronda 1');
+  ses.data.cupones.forEach((c) => assert.equal(c.excluido, ganaronR1.has(c.cedula), c.codigo));
+
+  const r2 = [];
+  for (let i = 0; i < 4; i++) {
+    const r = e.api('adminSacar', { token: admin, bolsa: 'r2', uno_por_vendedor: true });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    r2.push(r.data.ganador);
+  }
+  r2.forEach((g) => assert.ok(!ganaronR1.has(g.cedula), 'no sale un ganador de la Ronda 1: ' + g.cedula));
+  // 4 vendedores posibles (10 - 6): ya ganaron los 4, no queda nadie.
+  assert.equal(e.api('adminSacar', { token: admin, bolsa: 'r2', uno_por_vendedor: true }).code, 'SIN_CUPONES');
+  // Desmarcado: vuelven a entrar.
+  const libre = e.api('adminSacar', { token: admin, bolsa: 'r2', uno_por_vendedor: true, excluir_anteriores: false });
+  assert.equal(libre.ok, true, JSON.stringify(libre));
+  assert.ok(ganaronR1.has(libre.data.ganador.cedula));
+  assert.equal(e.api('adminSorteo', { token: admin, bolsa: 'r1' }).data.excluidos, 0, 'la Ronda 1 no excluye a nadie');
+});
+
 test('aleatorio_: uniforme (todos los cupones con la misma probabilidad)', () => {
   const { e } = entornoSorteo();
   const n = 7;

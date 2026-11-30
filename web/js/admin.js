@@ -439,6 +439,21 @@ function guardarRepetir(bolsaId, si) {
   try { localStorage.setItem(CLAVE_REPETIR + bolsaId, si ? 'si' : 'no'); } catch { /* sin acción */ }
 }
 
+const CLAVE_EXCLUIR = 'copa-prosein:excluir-anteriores:';
+
+/** Si quienes ganaron en rondas anteriores quedan fuera de este sorteo (por defecto sí desde la Ronda 2). */
+function excluyeAnteriores(bolsa) {
+  try {
+    const v = localStorage.getItem(CLAVE_EXCLUIR + bolsa.id);
+    if (v) return v === 'si';
+  } catch { /* sin acción */ }
+  return bolsa.tipo === 'ronda' && bolsa.ronda > 1;
+}
+
+function guardarExcluir(bolsaId, si) {
+  try { localStorage.setItem(CLAVE_EXCLUIR + bolsaId, si ? 'si' : 'no'); } catch { /* sin acción */ }
+}
+
 function vistaSorteo(resumen) {
   const c = resumen.concurso;
   const ahora = Date.now();
@@ -462,7 +477,10 @@ function vistaSorteo(resumen) {
         h('label', { class: 'urna__repetir' },
           h('input', { type: 'checkbox', checked: repiteGanadores(b.id), onchange: (ev) => guardarRepetir(b.id, ev.target.checked) }),
           h('span', {}, 'Se pueden repetir ganadores')),
-        h('button', { type: 'button', class: 'btn btn--primario btn--chico', onclick: () => abrirSorteo(b.id, { repetir: repiteGanadores(b.id), alCerrar: () => irA('sorteo', { recargar: true }) }) }, icono('ticket'), b.corte > ahora ? 'Ensayar sorteo' : 'Sortear'),
+        b.tipo === 'final' || b.ronda > 1 ? h('label', { class: 'urna__repetir' },
+          h('input', { type: 'checkbox', checked: excluyeAnteriores(b), onchange: (ev) => guardarExcluir(b.id, ev.target.checked) }),
+          h('span', {}, b.tipo === 'final' ? 'Excluir a los ganadores de las rondas' : 'Excluir a los ganadores de rondas anteriores')) : null,
+        h('button', { type: 'button', class: 'btn btn--primario btn--chico', onclick: () => abrirSorteo(b.id, { repetir: repiteGanadores(b.id), excluirAnteriores: excluyeAnteriores(b), alCerrar: () => irA('sorteo', { recargar: true }) }) }, icono('ticket'), b.corte > ahora ? 'Ensayar sorteo' : 'Sortear'),
         enlace(b.id, 'Imprimir cupones', 'btn--secundario btn--chico')) : h('p', { class: 'urna__sub' }, 'Sin cupones todavía.')))),
     h('section', { class: 'admin__bloque' },
       h('h3', {}, 'Cómo armar cada bolsa'),
@@ -478,6 +496,7 @@ function vistaSorteo(resumen) {
         h('li', {}, `Cada “Sacar cupón” elige un cupón al azar en el servidor y lo anota en la hoja Ganadores. Son ${resumen.concurso.premios_por_sorteo || 7} premios por sorteo.`),
         h('li', {}, 'En los sorteos de ronda, el premio 1 sale entre las tiendas del interior (Maracaibo, Barquisimeto y Acarigua), el 2 entre Corporativo, el 3 entre las tiendas de Caracas y el 4 entre Distribuidores. Los demás salen entre todos. Si un grupo no tiene cupones, su premio sale entre todos y queda anotado en la hoja Ganadores.'),
         h('li', {}, 'Antes de entrar, marca en cada bolsa si “Se pueden repetir ganadores”. Sin marcar, quien ya ganó en esa ronda no vuelve a salir. Esta opción no se muestra en la pantalla del sorteo.'),
+        h('li', {}, 'Desde la Ronda 2, “Excluir a los ganadores de rondas anteriores” viene marcado: quien ya ganó en una ronda anterior no sale en esta, y sus cupones no entran al bowl.'),
         h('li', {}, 'Si un ganador no concuerda con el sistema, tócale “Anular” y saca otro cupón para ese premio.'),
         h('li', {}, 'El modo ensayo sirve para practicar: no anota nada.'))),
   ];
