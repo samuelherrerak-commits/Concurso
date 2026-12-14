@@ -316,21 +316,6 @@ function categoriaDe(premio) {
   return lista[premio - 1] || { id: 'todos', nombre: 'Todos los canales' };
 }
 
-const sinAcentos = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-const mismaTienda = (a, b) => !!a && !!b && sinAcentos(a) === sinAcentos(b);
-
-/** Igual que el servidor: el último premio "entre todos" es para la tienda garantizada si aún no ganó nadie de ella. */
-function premioGarantizado(premio, validos) {
-  const d = estado.datos;
-  if (!d.tienda_garantizada || categoriaDe(premio).id !== 'todos') return false;
-  const deTodos = [];
-  for (let n = 1; n <= d.premios; n++) if (categoriaDe(n).id === 'todos') deTodos.push(n);
-  const ganados = validos.filter((g) => g.estado !== 'Anulado' && deTodos.includes(g.premio));
-  if (ganados.some((g) => mismaTienda(g.tienda || g.grupo, d.tienda_garantizada))) return false;
-  const faltan = deTodos.filter((n) => !ganados.some((g) => g.premio === n));
-  return faltan.length === 1 && faltan[0] === premio;
-}
-
 function siguientePremio(validos) {
   const usados = new Set(validos.map((g) => g.premio));
   let n = 1;
@@ -367,14 +352,9 @@ async function sacar() {
       const premio = siguientePremio(estado.ensayoGanadores);
       const cat = categoriaDe(premio);
       const delGrupo = cat.id === 'todos' ? posibles : posibles.filter((c) => c.categoria === cat.id);
-      let bolsa = delGrupo.length ? delGrupo : posibles;
-      let nota = delGrupo.length || cat.id === 'todos' ? '' : `Sin cupones de ${cat.nombre}: se sorteó entre todos`;
-      if (premioGarantizado(premio, estado.ensayoGanadores)) {
-        const deTienda = posibles.filter((c) => mismaTienda(c.tienda, estado.datos.tienda_garantizada));
-        if (deTienda.length) bolsa = deTienda;
-        nota = deTienda.length ? '' : `Sin cupones de ${estado.datos.tienda_garantizada}: se sorteó entre todos`;
-      }
+      const bolsa = delGrupo.length ? delGrupo : posibles;
       const c = bolsa[azar(bolsa.length)];
+      const nota = delGrupo.length || cat.id === 'todos' ? '' : `Sin cupones de ${cat.nombre}: se sorteó entre todos`;
       ganador = { ...c, premio, nota, estado: 'Válido', ensayo: true, fecha: Date.now() };
     }
   } else {

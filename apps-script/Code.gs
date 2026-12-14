@@ -96,12 +96,6 @@ const CATEGORIAS_PREMIO_RONDA = [
   { id: 'distribuidor', nombre: 'Distribuidores' },
 ];
 const CATEGORIA_TODOS = { id: 'todos', nombre: 'Todos los canales' };
-/**
- * Entre los premios que salen entre todos (del 5 en adelante en los sorteos de ronda), al
- * menos uno es para esta tienda: si al llegar al último de esos premios todavía no ganó
- * nadie de ella, ese premio se sortea solo entre sus cupones.
- */
-const TIENDA_GARANTIZADA = 'Boleíta';
 
 const SUCURSALES_POR_DEFECTO = [
   'Boleíta', 'La Castellana', 'Los Naranjos', 'El Bosque', 'Las Mercedes',
@@ -963,10 +957,9 @@ function respuestaSorteo_(e, extra) {
     total: e.bolsa.cupones.length,
     restantes: e.bolsa.cupones.filter(function (c) { return !e.sacadas[claveCupon_(c)] && !e.excluidos[c.cedula]; }).length,
     excluidos: Object.keys(e.excluidos).length,
-    tienda_garantizada: e.bolsa.tipo === 'ronda' ? TIENDA_GARANTIZADA : '',
     ganadores: e.ganadores.map(ganadorPublico_),
     cupones: e.bolsa.cupones.map(function (c) {
-      return { codigo: c.codigo, cedula: c.cedula, vendedor: c.vendedor, grupo: c.sucursal, categoria: c.categoria || '', tienda: c.tienda || '', factura: c.factura, origen: c.origen || '', clave: claveCupon_(c), sacado: !!e.sacadas[claveCupon_(c)], excluido: !!e.excluidos[c.cedula] };
+      return { codigo: c.codigo, cedula: c.cedula, vendedor: c.vendedor, grupo: c.sucursal, categoria: c.categoria || '', factura: c.factura, origen: c.origen || '', clave: claveCupon_(c), sacado: !!e.sacadas[claveCupon_(c)], excluido: !!e.excluidos[c.cedula] };
     }),
   }, extra || {}));
 }
@@ -1010,15 +1003,6 @@ function apiAdminSacar_(req) {
     if (!bolsa.length) {
       bolsa = posibles;
       nota = 'Sin cupones de ' + cat.nombre + ': se sorteó entre todos';
-    }
-    if (premioGarantizado_(e.bolsa, premio, P, e.validos)) {
-      const deTienda = posibles.filter(function (c) { return esTiendaGarantizada_(c.tienda); });
-      if (deTienda.length) {
-        bolsa = deTienda;
-        nota = 'Premio para ' + TIENDA_GARANTIZADA + ' (al menos uno entre todos)';
-      } else {
-        nota = 'Sin cupones de ' + TIENDA_GARANTIZADA + ': se sorteó entre todos';
-      }
     }
     const c = bolsa[aleatorio_(bolsa.length)];
     const ids = e.ganadores.concat(leerGanadores_()).map(function (g) { return parseInt(String(g.id).replace(/\D/g, ''), 10) || 0; });
@@ -1247,7 +1231,6 @@ function armarBolsas_(stats, usuarios, cfg) {
       vendedor: u ? (u.nombre + ' ' + u.apellido).trim() : v.cedula,
       sucursal: grupoDe_(perfil),
       categoria: categoriaDePerfil_(perfil),
-      tienda: perfil && perfil.canal === CANAL.TIENDA ? perfil.tienda : '',
     };
     v.detalleCupones.forEach(function (c) {
       const b = porRonda[c.ronda];
@@ -1285,26 +1268,6 @@ function categoriaDePerfil_(perfil) {
   if (perfil.canal === CANAL.DISTRIBUIDOR) return 'distribuidor';
   const interior = TIENDAS_INTERIOR.some(function (t) { return sinAcentos_(t) === sinAcentos_(perfil.tienda); });
   return interior ? 'interior' : 'caracas';
-}
-
-function esTiendaGarantizada_(tienda) {
-  return !!tienda && sinAcentos_(tienda) === sinAcentos_(TIENDA_GARANTIZADA);
-}
-
-/**
- * ¿Este premio se sortea solo entre la tienda garantizada? Sí cuando es el último premio
- * "entre todos" que falta y ninguno de los premios "entre todos" ya ganados es de esa tienda.
- */
-function premioGarantizado_(bolsa, premio, premios, validos) {
-  if (bolsa.tipo !== 'ronda' || categoriaPremio_(bolsa, premio).id !== CATEGORIA_TODOS.id) return false;
-  const deTodos = {};
-  for (let n = 1; n <= premios; n++) if (categoriaPremio_(bolsa, n).id === CATEGORIA_TODOS.id) deTodos[n] = true;
-  const ganados = validos.filter(function (g) { return deTodos[g.premio]; });
-  if (ganados.some(function (g) { return esTiendaGarantizada_(g.grupo); })) return false;
-  const usados = {};
-  ganados.forEach(function (g) { usados[g.premio] = true; });
-  const faltan = Object.keys(deTodos).filter(function (n) { return !usados[n]; });
-  return faltan.length === 1 && Number(faltan[0]) === premio;
 }
 
 /** Grupo entre el que se sortea un premio de una bolsa. */
