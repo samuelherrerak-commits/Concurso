@@ -69,6 +69,7 @@ function pintar() {
     ? `${total} cupones en ${hojas} ${hojas === 1 ? 'hoja' : 'hojas'} · generados el ${fechaHora(datos.generado)}`
     : 'No hay cupones en este sorteo todavía.';
   $('#imprimir').disabled = !total;
+  pintarDesglose(bolsas.find((b) => b.tipo === 'final' && b.cupones.length));
   $('#hojas').replaceChildren(...conCupones.flatMap(hojasDeBolsa));
   const provisionales = bolsas.filter((b) => b.provisional && b.cupones.length).map((b) => b.nombre);
   const aviso = $('#aviso');
@@ -77,6 +78,33 @@ function pintar() {
     ? `Provisional: ${provisionales.join(', ')} todavía no ${provisionales.length === 1 ? 'ha cerrado' : 'han cerrado'}, así que los cupones pueden cambiar. Las hojas impresas dirán PROVISIONAL.`
     : '';
   document.title = `Cupones ${elegida === 'todas' ? 'de los sorteos' : bolsas[0] ? bolsas[0].nombre : ''} · Copa Navideña`;
+}
+
+/** De dónde salen los cupones del Gran Sorteo Final y quiénes tienen más. */
+function pintarDesglose(final) {
+  const caja = $('#desglose');
+  caja.hidden = !final;
+  if (!final) { caja.replaceChildren(); return; }
+  const por = { cupones: 0, austral: 0, mejor_vendedor: 0 };
+  const vendedores = new Map();
+  final.cupones.forEach((c) => {
+    const o = c.origen === 'austral' || c.origen === 'mejor_vendedor' ? c.origen : 'cupones';
+    por[o]++;
+    const v = vendedores.get(c.cedula) || { nombre: c.vendedor, grupo: c.sucursal || c.grupo || '', cupones: 0, austral: 0, mejor_vendedor: 0, total: 0 };
+    v[o]++; v.total++;
+    vendedores.set(c.cedula, v);
+  });
+  const top = [...vendedores.values()].sort((a, b) => b.total - a.total).slice(0, 15);
+  caja.replaceChildren(
+    h('h2', {}, `Gran Sorteo Final: de dónde salen los ${final.cupones.length} cupones`),
+    h('ul', {},
+      h('li', {}, `${por.cupones} por cupones acumulados en la campaña`),
+      h('li', {}, `${por.austral} cupones Austral (por m² o piezas de Austral)`),
+      h('li', {}, `${por.mejor_vendedor} de mejor vendedor por ronda`)),
+    h('table', {},
+      h('thead', {}, h('tr', {}, ...['Vendedor', 'Tienda o canal', 'Por cupones', 'Austral', 'Mejor vendedor', 'Total'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, ...top.map((v) => h('tr', {}, h('td', {}, v.nombre), h('td', {}, v.grupo),
+        ...[v.cupones, v.austral, v.mejor_vendedor, v.total].map((n) => h('td', { class: 'num' }, String(n))))))));
 }
 
 function mostrarAviso(texto, conEnlace) {

@@ -59,6 +59,13 @@ h1, p { margin: 0; }
 .aviso, .consejo { max-width: 900px; margin: 12px auto 0; font-size: 13px; }
 .aviso { padding: 10px 14px; border-radius: 12px; background: #FFF3DC; color: #865100; }
 .consejo { color: var(--tinta-2); }
+.desglose { max-width: 900px; margin: 14px auto 0; padding: 14px 16px; border-radius: 12px; background: #fff; border: 1px solid #E4E4E4; font-size: 14px; }
+.desglose h2 { margin: 0 0 6px; font-size: 16px; }
+.desglose ul { margin: 0 0 10px; padding-left: 20px; }
+.desglose table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.desglose th, .desglose td { padding: 5px 8px; border-bottom: 1px solid #EEE; text-align: left; }
+.desglose .num { text-align: right; font-variant-numeric: tabular-nums; }
+.desglose[hidden] { display: none; }
 
 main { overflow-x: auto; padding: 24px 16px 48px; }
 
