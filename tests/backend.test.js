@@ -1170,6 +1170,49 @@ test('sorteo: sin cupones de Boleíta, el último premio sale entre todos', () =
   assert.equal(ultimo.data.ganador.nota, 'Sin cupones de Boleíta: se sorteó entre todos');
 });
 
+test('Ronda 2: si en los premios 5 y 6 no salió Boleíta, el 7 sale de Boleíta (con ganadores de la Ronda 1 excluidos)', () => {
+  const e = entorno({ inicioHaceDias: 16 });
+  const perfiles = [
+    { canal: 'Tienda', sucursal: 'Boleíta' }, { canal: 'Tienda', sucursal: 'Boleíta' },
+    { canal: 'Tienda', sucursal: 'Maracaibo' }, { canal: 'Tienda', sucursal: 'Acarigua' }, { canal: 'Corporativo', sucursal: '' },
+    { canal: 'Tienda', sucursal: 'Las Mercedes' }, { canal: 'Tienda', sucursal: 'El Bosque' }, { canal: 'Distribuidor', sucursal: '' },
+    { canal: 'Tienda', sucursal: 'San Martín' }, { canal: 'Tienda', sucursal: 'La Castellana' }, { canal: 'Tienda', sucursal: 'Barquisimeto' },
+  ];
+  const tiendaDe = {};
+  const tokens = perfiles.map((p, i) => {
+    const cedula = '6500' + String(i).padStart(4, '0');
+    tiendaDe[cedula] = p.sucursal;
+    const t = e.registrar(cedula, { ...p, nombre: 'Vende', apellido: 'Dor' + 'abcdefghijk'[i] });
+    e.vender(t, { dia: e.dia(1), factura: 'A' + i, monto: 6000, registro: 1 });
+    e.vender(t, { dia: e.dia(9), factura: 'B' + i, monto: 6000, registro: 9 });
+    return t;
+  });
+  e.agregarUsuarioAMano({ cedula: "'10200301", nombre: 'Coord', apellido: 'Sorteo', telefono: "'04121112299", rol: 'admin', estado: 'activo' });
+  const admin = e.api('setPassword', { cedula: '10200301', telefono: '04121112299', password: 'admin123' }).data.token;
+  assert.ok(tokens.length);
+  // Ronda 1: gana uno de los dos de Boleíta (queda excluido en la Ronda 2).
+  const r1 = [];
+  for (let i = 0; i < 7; i++) r1.push(e.api('adminSacar', { token: admin, bolsa: 'r1', uno_por_vendedor: true }).data.ganador);
+  const excluidosR2 = new Set(r1.map((g) => g.cedula));
+
+  for (let vuelta = 0; vuelta < 10; vuelta++) {
+    const g = [];
+    for (let i = 0; i < 7; i++) {
+      const r = e.api('adminSacar', { token: admin, bolsa: 'r2', uno_por_vendedor: true });
+      if (!r.ok) break;
+      g.push(r.data.ganador);
+    }
+    g.forEach((x) => assert.ok(!excluidosR2.has(x.cedula), 'no sale un ganador de la Ronda 1'));
+    const boleitaDisponible = Object.keys(tiendaDe).some((c) => tiendaDe[c] === 'Boleíta' && !excluidosR2.has(c)
+      && !g.slice(0, 4).some((x) => x.cedula === c));
+    const p7 = g.find((x) => x.premio === 7);
+    if (p7 && boleitaDisponible) {
+      assert.ok(g.filter((x) => x.premio >= 5).some((x) => tiendaDe[x.cedula] === 'Boleíta'), 'vuelta ' + vuelta + ': sin Boleíta en 5-7');
+    }
+    g.forEach((x) => e.api('adminAnular', { token: admin, id: x.id }));
+  }
+});
+
 test('aleatorio_: uniforme (todos los cupones con la misma probabilidad)', () => {
   const { e } = entornoSorteo();
   const n = 7;
