@@ -454,6 +454,27 @@ function guardarExcluir(bolsaId, si) {
   try { localStorage.setItem(CLAVE_EXCLUIR + bolsaId, si ? 'si' : 'no'); } catch { /* sin acción */ }
 }
 
+const CLAVE_SUMAR = 'copa-prosein:sumar-anterior:';
+const CLAVE_TIENDA = 'copa-prosein:solo-tienda:';
+
+/** Si al sorteo se suman los cupones de la ronda anterior de quienes no han ganado (por defecto no). */
+function sumaAnterior(bolsaId) {
+  try { return localStorage.getItem(CLAVE_SUMAR + bolsaId) === 'si'; } catch { return false; }
+}
+
+function guardarSumar(bolsaId, si) {
+  try { localStorage.setItem(CLAVE_SUMAR + bolsaId, si ? 'si' : 'no'); } catch { /* sin acción */ }
+}
+
+/** Tienda a la que se limita el sorteo ('' = todas). */
+function soloTienda(bolsaId) {
+  try { return localStorage.getItem(CLAVE_TIENDA + bolsaId) || ''; } catch { return ''; }
+}
+
+function guardarTienda(bolsaId, tienda) {
+  try { localStorage.setItem(CLAVE_TIENDA + bolsaId, tienda); } catch { /* sin acción */ }
+}
+
 function vistaSorteo(resumen) {
   const c = resumen.concurso;
   const ahora = Date.now();
@@ -480,7 +501,15 @@ function vistaSorteo(resumen) {
         b.tipo === 'final' || b.ronda > 1 ? h('label', { class: 'urna__repetir' },
           h('input', { type: 'checkbox', checked: excluyeAnteriores(b), onchange: (ev) => guardarExcluir(b.id, ev.target.checked) }),
           h('span', {}, b.tipo === 'final' ? 'Excluir a los ganadores de las rondas' : 'Excluir a los ganadores de rondas anteriores')) : null,
-        h('button', { type: 'button', class: 'btn btn--primario btn--chico', onclick: () => abrirSorteo(b.id, { repetir: repiteGanadores(b.id), excluirAnteriores: excluyeAnteriores(b), alCerrar: () => irA('sorteo', { recargar: true }) }) }, icono('ticket'), b.corte > ahora ? 'Ensayar sorteo' : 'Sortear'),
+        b.tipo === 'ronda' && b.ronda > 1 ? h('label', { class: 'urna__repetir' },
+          h('input', { type: 'checkbox', checked: sumaAnterior(b.id), onchange: (ev) => guardarSumar(b.id, ev.target.checked) }),
+          h('span', {}, `Sumar cupones de la Ronda ${b.ronda - 1} de quienes no han ganado`)) : null,
+        b.tipo === 'ronda' ? h('label', { class: 'urna__repetir urna__tienda' },
+          h('span', {}, 'Solo puede ganar'),
+          h('select', { onchange: (ev) => guardarTienda(b.id, ev.target.value) },
+            h('option', { value: '' }, 'Todas las tiendas y canales'),
+            (c.sucursales || []).map((t) => h('option', { value: t, selected: soloTienda(b.id) === t }, t)))) : null,
+        h('button', { type: 'button', class: 'btn btn--primario btn--chico', onclick: () => abrirSorteo(b.id, { repetir: repiteGanadores(b.id), excluirAnteriores: excluyeAnteriores(b), sumarAnterior: b.tipo === 'ronda' && b.ronda > 1 && sumaAnterior(b.id), soloTienda: b.tipo === 'ronda' ? soloTienda(b.id) : '', alCerrar: () => irA('sorteo', { recargar: true }) }) }, icono('ticket'), b.corte > ahora ? 'Ensayar sorteo' : 'Sortear'),
         enlace(b.id, 'Imprimir cupones', 'btn--secundario btn--chico')) : h('p', { class: 'urna__sub' }, 'Sin cupones todavía.')))),
     h('section', { class: 'admin__bloque' },
       h('h3', {}, 'Cómo armar cada bolsa'),
@@ -497,6 +526,8 @@ function vistaSorteo(resumen) {
         h('li', {}, 'En los sorteos de ronda, el premio 1 sale entre las tiendas del interior (Maracaibo, Barquisimeto y Acarigua), el 2 entre Corporativo, el 3 entre las tiendas de Caracas y el 4 entre Distribuidores. Los demás salen entre todos. Si un grupo no tiene cupones, su premio sale entre todos y queda anotado en la hoja Ganadores.'),
         h('li', {}, 'Antes de entrar, marca en cada bolsa si “Se pueden repetir ganadores”. Sin marcar, quien ya ganó en esa ronda no vuelve a salir. Esta opción no se muestra en la pantalla del sorteo.'),
         h('li', {}, 'Desde la Ronda 2, “Excluir a los ganadores de rondas anteriores” viene marcado: quien ya ganó en una ronda anterior no sale en esta, y sus cupones no entran al bowl.'),
+        h('li', {}, 'Si en una ronda ya ganaron todos los que tienen cupones, marca “Sumar cupones de la ronda anterior de quienes no han ganado”: entran al bowl los cupones de esa ronda de quienes no han ganado nunca.'),
+        h('li', {}, 'En “Solo puede ganar” puedes elegir una tienda: solo sus cupones entran al bowl y el premio sale entre ellos. Déjalo en “Todas las tiendas y canales” para volver a lo normal. Estas opciones no se muestran en la pantalla del sorteo.'),
         h('li', {}, 'Si un ganador no concuerda con el sistema, tócale “Anular” y saca otro cupón para ese premio.'),
         h('li', {}, 'El modo ensayo sirve para practicar: no anota nada.'))),
   ];

@@ -1115,6 +1115,49 @@ test('sorteo: quien ganó en la Ronda 1 no sale en la Ronda 2 (y sí, si se desm
   assert.equal(e.api('adminSorteo', { token: admin, bolsa: 'r1' }).data.excluidos, 0, 'la Ronda 1 no excluye a nadie');
 });
 
+test('sorteo: solo una tienda y cupones de la ronda anterior de quienes no han ganado', () => {
+  const e = entorno({ inicioHaceDias: 16 });
+  const tiendas = ['Boleíta', 'Boleíta', 'El Bosque', 'El Bosque'];
+  const tokens = tiendas.map((sucursal, i) => {
+    const t = e.registrar('6200000' + i, { nombre: 'Vende', apellido: 'Dor' + 'abcd'[i], sucursal });
+    e.vender(t, { dia: e.dia(1), factura: 'TT' + i, monto: 3000, registro: 1 });
+    return t;
+  });
+  e.agregarUsuarioAMano({ cedula: "'10200301", nombre: 'Coord', apellido: 'Sorteo', telefono: "'04121112299", rol: 'admin', estado: 'activo' });
+  const admin = e.api('setPassword', { cedula: '10200301', telefono: '04121112299', password: 'admin123' }).data.token;
+  const bosque = new Set(['62000002', '62000003']);
+
+  // Solo El Bosque: únicamente sus cupones entran al bowl y salen.
+  const ses = e.api('adminSorteo', { token: admin, bolsa: 'r1', solo_tienda: 'El Bosque' });
+  assert.equal(ses.ok, true, JSON.stringify(ses));
+  ses.data.cupones.forEach((c) => assert.equal(c.excluido, !bosque.has(c.cedula), c.codigo));
+  assert.equal(ses.data.restantes, 4);
+  for (let i = 0; i < 2; i++) {
+    const r = e.api('adminSacar', { token: admin, bolsa: 'r1', uno_por_vendedor: true, solo_tienda: 'el bosque' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(bosque.has(r.data.ganador.cedula), 'sale de El Bosque');
+    assert.equal(r.data.ganador.nota, 'Premio para el bosque');
+  }
+  const sin = e.api('adminSacar', { token: admin, bolsa: 'r1', uno_por_vendedor: true, solo_tienda: 'El Bosque' });
+  assert.equal(sin.code, 'SIN_CUPONES');
+  assert.match(sin.message, /El Bosque/);
+
+  // Ronda 2: solo venden los de El Bosque, que ya ganaron: la bolsa queda vacía.
+  tokens.slice(2).forEach((t, i) => e.vender(t, { dia: e.dia(9), factura: 'TU' + i, monto: 3000, registro: 9 }));
+  e.servicios.cache._vaciar();
+  assert.equal(e.api('adminSacar', { token: admin, bolsa: 'r2', uno_por_vendedor: true }).code, 'SIN_CUPONES');
+  // Sumando la Ronda 1 de quienes no han ganado, y solo Boleíta: sale uno de Boleíta con un cupón de la Ronda 1.
+  const extra = e.api('adminSorteo', { token: admin, bolsa: 'r2', sumar_anterior: true, solo_tienda: 'Boleíta' });
+  assert.equal(extra.data.restantes, 4, '2 cupones de cada vendedor de Boleíta');
+  const r = e.api('adminSacar', { token: admin, bolsa: 'r2', uno_por_vendedor: true, sumar_anterior: true, solo_tienda: 'Boleíta' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.ok(['62000000', '62000001'].includes(r.data.ganador.cedula));
+  assert.match(r.data.ganador.codigo, /^R1-/);
+  assert.equal(r.data.ganador.premio, 1);
+  // Sin las opciones, el sorteo vuelve a lo normal.
+  assert.equal(e.api('adminSorteo', { token: admin, bolsa: 'r2' }).data.restantes, 0);
+});
+
 test('aleatorio_: uniforme (todos los cupones con la misma probabilidad)', () => {
   const { e } = entornoSorteo();
   const n = 7;
