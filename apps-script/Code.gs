@@ -149,6 +149,7 @@ function configuracionPorDefecto_() {
     ['dias_sesion', 7, 'Días que dura una sesión antes de pedir login otra vez.'],
     ['monto_maximo_venta', 100000, 'Tope por factura para atajar errores de tipeo.'],
     ['premios_por_sorteo', 7, 'Premios de cada sorteo (rondas y Gran Sorteo Final): cuántos cupones se sacan de cada bolsa.'],
+    ['excluir_del_final', '', 'Registros (por ejemplo CP-000929) que no suman cupones para el Gran Sorteo Final, separados por coma. Siguen contando para las rondas.'],
     ['token_api', 'copaprosein', 'Clave que el portal envía en cada solicitud (API_TOKEN en web/config.js). Si la cambias aquí, cámbiala también allá. Vacío = sin clave.'],
   ];
 }
@@ -1081,6 +1082,7 @@ function registroCuenta_(r, cfg) {
  *  - Cupones de la ronda r = cupones completados con ventas registradas durante r. La ronda
  *    sale de la fecha de registro (fecha_carga): lo registrado después del último día de una
  *    ronda cuenta para la siguiente.
+ *  - Los registros de excluir_del_final (Configuracion) no suman para el Gran Sorteo Final.
  *  - Gran Sorteo Final: floor(cupones / cupones_por_cupon_final) + 1 cupón por cada
  *    MA m² o piezas de Austral + 1 por cada ronda con sorteo (ya cerrada) en la que fue el
  *    que más vendió de su canal.
@@ -1105,7 +1107,21 @@ function calcularEstadisticas_(registros, cfg, usuarios) {
     const ventas = porCedula[cedula].slice().sort(compararCronologico_);
     let acumulado = 0;
     let acumuladoM2 = 0;
+    // Para el Gran Sorteo Final no suman los registros de excluir_del_final.
+    let acumuladoFinal = 0;
+    let acumuladoM2Final = 0;
+    const excluir = cfg.excluir_del_final || {};
     ventas.forEach(function (r) {
+      if (!excluir[String(r.id || '').toUpperCase()]) {
+        acumuladoFinal += r.montoCentavos;
+        if (r.m2Centesimas > 0) {
+          const antesF = Math.floor(acumuladoM2Final / MA);
+          acumuladoM2Final += r.m2Centesimas;
+          for (let n = antesF + 1; n <= Math.floor(acumuladoM2Final / MA); n++) {
+            v.detalleAustralFinal.push({ n: n, diaVenta: r.diaVenta, factura: r.factura, registroId: r.id, fechaCarga: r.fechaCarga });
+          }
+        }
+      }
       const antes = Math.floor(acumulado / M);
       acumulado += r.montoCentavos;
       const despues = Math.floor(acumulado / M);
@@ -1140,6 +1156,7 @@ function calcularEstadisticas_(registros, cfg, usuarios) {
     v.m2Centesimas = acumuladoM2;
     v.cuponesAustral = v.detalleAustral.length;
     v.sobranteM2Centesimas = acumuladoM2 - v.cuponesAustral * MA;
+    v.cuponesParaFinal = Math.floor(acumuladoFinal / M);
     vendedores[cedula] = v;
   });
 
@@ -1180,8 +1197,8 @@ function mejoresVendedores_(vendedores, usuarioDe, cfg) {
 
 /** Cupones del Gran Sorteo Final: 1 cada N cupones, los de Austral y los de mejor vendedor. */
 function completarFinal_(v, cfg) {
-  v.cuponesFinal = Math.floor(v.cupones / cfg.cupones_por_cupon_final);
-  v.ticketsAustralFinal = v.cuponesAustral;
+  v.cuponesFinal = Math.floor(v.cuponesParaFinal / cfg.cupones_por_cupon_final);
+  v.ticketsAustralFinal = v.detalleAustralFinal.length;
   v.ticketsMejorVendedor = v.mejorVendedor.length;
   v.ticketsFinal = v.cuponesFinal + v.ticketsAustralFinal + v.ticketsMejorVendedor;
 }
@@ -1190,7 +1207,7 @@ function vendedorVacio_(cedula, regla, cfg) {
   const r = regla || { montoCentavos: cfg.monto_por_cupon_centavos, metaCentavos: 0, m2Centesimas: cfg.m2_por_cupon_austral_centesimas };
   const v = {
     cedula: cedula, totalCentavos: 0, m2Centesimas: 0, cupones: 0, sobranteCentavos: 0, detalleCupones: [],
-    cuponesAustral: 0, sobranteM2Centesimas: 0, detalleAustral: [], rondas: {}, ultimaCarga: 0, mejorVendedor: [],
+    cuponesAustral: 0, sobranteM2Centesimas: 0, detalleAustral: [], detalleAustralFinal: [], cuponesParaFinal: 0, rondas: {}, ultimaCarga: 0, mejorVendedor: [],
     montoPorCuponCentavos: r.montoCentavos, metaCentavos: r.metaCentavos,
     m2PorCuponCentesimas: r.m2Centesimas || cfg.m2_por_cupon_austral_centesimas,
   };
@@ -1264,7 +1281,7 @@ function armarBolsas_(stats, usuarios, cfg) {
     for (let n = 1; n <= v.cuponesFinal; n++) {
       final.cupones.push(Object.assign({ origen: 'cupones', n: n, factura: '', dia_venta: '', de: v.cuponesFinal, _orden: 0 }, base));
     }
-    v.detalleAustral.forEach(function (c) {
+    v.detalleAustralFinal.forEach(function (c) {
       final.cupones.push(Object.assign({ origen: 'austral', n: c.n, factura: c.factura, dia_venta: c.diaVenta, _orden: c.fechaCarga }, base));
     });
     v.mejorVendedor.forEach(function (m, i) {
@@ -1657,6 +1674,9 @@ function leerConfig_() {
     premios_por_sorteo: Math.max(1, Math.floor(numeroO_(crudo.premios_por_sorteo, 7))),
     token_api: texto('token_api', ''),
   };
+  // Registros que no suman para el Gran Sorteo Final (auditoría interna).
+  cfg.excluir_del_final = {};
+  texto('excluir_del_final', '').toUpperCase().split(/[\s,;]+/).forEach(function (id) { if (id) cfg.excluir_del_final[id] = true; });
   cfg.monto_por_cupon_centavos = Math.round(cfg.monto_por_cupon * 100);
   if (!(cfg.monto_por_cupon_centavos > 0)) throw errorApi_('SERVER', 'monto_por_cupon en Configuracion debe ser mayor que 0.');
   if (!(cfg.m2_por_cupon_austral > 0)) cfg.m2_por_cupon_austral = 80;

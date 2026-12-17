@@ -1178,6 +1178,24 @@ test('sorteo: un vendedor bloqueado no sale en ningún sorteo y los códigos no 
   assert.ok(e.api('adminSorteo', { token: admin, bolsa: 'final' }).data.cupones.filter((c) => c.cedula === '61000002').every((c) => c.excluido), 'tampoco en el Gran Sorteo Final');
 });
 
+test('excluir_del_final: esos registros no suman para el Gran Sorteo Final, pero sí para las rondas', () => {
+  const { e, admin, tokens } = entornoSorteo();
+  const v = e.vender(tokens[0], { dia: e.dia(2), factura: 'AU1', monto: 3000, austral: true, m2: 400, registro: 2 });
+  e.servicios.cache._vaciar();
+  const antes = e.api('adminSorteo', { token: admin, bolsa: 'final' }).data.cupones.filter((c) => c.cedula === '61000000');
+  const r1Antes = e.api('adminSorteo', { token: admin, bolsa: 'r1' }).data.total;
+  assert.equal(antes.filter((c) => c.origen === 'austral').length, 5, '400 m² = 5 cupones Austral');
+  const sh = e.servicios.ss.getSheetByName('Configuracion');
+  const id = e.servicios.ss.getSheetByName('Registros').getDataRange().getValues().filter((f) => String(f[5]) === 'AU1')[0][0];
+  sh.appendRow(['excluir_del_final', ' cp-999999, ' + String(id).toLowerCase(), '']);
+  e.servicios.cache._vaciar();
+  e.gas.MEMO_ = {};
+  const despues = e.api('adminSorteo', { token: admin, bolsa: 'final' }).data.cupones.filter((c) => c.cedula === '61000000');
+  assert.equal(despues.filter((c) => c.origen === 'austral').length, 0, 'sin cupones Austral de ese registro');
+  assert.equal(e.api('adminSorteo', { token: admin, bolsa: 'r1' }).data.total, r1Antes, 'las rondas no cambian');
+  assert.ok(v);
+});
+
 test('aleatorio_: uniforme (todos los cupones con la misma probabilidad)', () => {
   const { e } = entornoSorteo();
   const n = 7;
