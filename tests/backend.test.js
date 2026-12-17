@@ -1158,6 +1158,26 @@ test('sorteo: solo una tienda y cupones de la ronda anterior de quienes no han g
   assert.equal(e.api('adminSorteo', { token: admin, bolsa: 'r2' }).data.restantes, 0);
 });
 
+test('sorteo: un vendedor bloqueado no sale en ningún sorteo y los códigos no cambian', () => {
+  const { e, admin } = entornoSorteo();
+  const antes = e.api('adminSorteo', { token: admin, bolsa: 'r1' }).data.cupones.map((c) => c.codigo + c.cedula).join();
+  const sh = e.servicios.ss.getSheetByName('Usuarios');
+  const filas = sh.getDataRange().getValues();
+  const col = filas[0].indexOf('estado');
+  const fila = filas.findIndex((f) => String(f[0]).replace(/\D/g, '') === '61000002');
+  sh.getRange(fila + 1, col + 1).setValue('bloqueado');
+  e.servicios.cache._vaciar();
+  const ses = e.api('adminSorteo', { token: admin, bolsa: 'r1' }).data;
+  assert.equal(ses.cupones.map((c) => c.codigo + c.cedula).join(), antes, 'mismos códigos');
+  ses.cupones.forEach((c) => assert.equal(c.excluido, c.cedula === '61000002', c.codigo));
+  for (let i = 0; i < 7; i++) {
+    const r = e.api('adminSacar', { token: admin, bolsa: 'r1', uno_por_vendedor: true });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.notEqual(r.data.ganador.cedula, '61000002');
+  }
+  assert.ok(e.api('adminSorteo', { token: admin, bolsa: 'final' }).data.cupones.filter((c) => c.cedula === '61000002').every((c) => c.excluido), 'tampoco en el Gran Sorteo Final');
+});
+
 test('aleatorio_: uniforme (todos los cupones con la misma probabilidad)', () => {
   const { e } = entornoSorteo();
   const n = 7;

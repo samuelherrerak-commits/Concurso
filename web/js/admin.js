@@ -528,6 +528,7 @@ function vistaSorteo(resumen) {
         h('li', {}, 'Desde la Ronda 2, “Excluir a los ganadores de rondas anteriores” viene marcado: quien ya ganó en una ronda anterior no sale en esta, y sus cupones no entran al bowl.'),
         h('li', {}, 'Si en una ronda ya ganaron todos los que tienen cupones, marca “Sumar cupones de la ronda anterior de quienes no han ganado”: entran al bowl los cupones de esa ronda de quienes no han ganado nunca.'),
         h('li', {}, 'En “Solo puede ganar” puedes elegir una tienda: solo sus cupones entran al bowl y el premio sale entre ellos. Déjalo en “Todas las tiendas y canales” para volver a lo normal. Estas opciones no se muestran en la pantalla del sorteo.'),
+        h('li', {}, 'Para sacar a un vendedor de todos los sorteos, pon su estado en “bloqueado” en la hoja Usuarios: sus cupones no entran al bowl (los códigos de los demás no cambian) y no puede entrar al portal.'),
         h('li', {}, 'Si un ganador no concuerda con el sistema, tócale “Anular” y saca otro cupón para ese premio.'),
         h('li', {}, 'El modo ensayo sirve para practicar: no anota nada.'))),
   ];

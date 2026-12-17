@@ -940,6 +940,9 @@ function estadoSorteo_(bolsaId, excluirAnteriores, opciones) {
   ganadores.forEach(function (g) { sacadas[g.clave] = true; });
   const validos = ganadores.filter(function (g) { return g.estado === ESTADO_GANADOR.VALIDO; });
   const excluidos = {};
+  // Un usuario bloqueado (hoja Usuarios, estado "bloqueado") queda fuera de todos los sorteos;
+  // sus cupones se quedan en la lista con su código para no cambiar los códigos de los demás.
+  x.usuarios.forEach(function (u) { if (u.estado === ESTADO_USUARIO.BLOQUEADO) excluidos[u.cedula] = true; });
   if (excluirAnteriores) {
     todos.forEach(function (g) {
       if (g.estado !== ESTADO_GANADOR.VALIDO) return;
